@@ -3,6 +3,8 @@
 #include <cmath>
 
 #include "BarLeds.h"
+#include "BassLine.h"
+#include "BassVoice.h"
 #include "DensityMacro.h"
 #include "FillBar.h"
 #include "GridsEngine.h"
@@ -35,7 +37,11 @@ static bool gLeds[10] = {};
 static bool gLedDirty = false;
 static BarTouches gBarTouches;
 static int gHhOpenStep = -1;
+#if GRIDS_BASS
+static BassVoice gBassVoice;
+#else
 static int gSyncPulseLeft = 0;
+#endif
 
 static void setLed(int i, bool on) {
 	if (i >= 0 && i < 10 && gLeds[i] != on) {
@@ -134,6 +140,10 @@ bool setup(BelaContext* context, void*) {
 	gTrill.setup();
 	gEngine.seed(0x12345678u);
 	gLooseRng.seed(0xBEEFBEEFu);
+#if GRIDS_BASS
+	gBassVoice.setParams(PepperPins::gCalib.bass);
+	gBassVoice.setup(context->audioSampleRate);
+#endif
 #if GRIDS_GUI
 	gGui.setup(context);
 #endif
@@ -176,12 +186,20 @@ void render(BelaContext* context, void*) {
 				trillPolled = true;
 			}
 
-			if (gKnobs.buttonRising(0))
+			if (gKnobs.buttonRising(0)) {
 				gClock.setRunning(!gClock.running());
+#if GRIDS_BASS
+				if (!gClock.running())
+					gBassVoice.release();
+#endif
+			}
 			if (gKnobs.buttonRising(1)) {
 				gClock.requestReset();
 				gEngine.resetPattern();
 				gHhOpenStep = -1;
+#if GRIDS_BASS
+				gBassVoice.release();
+#endif
 			}
 			if (gKnobs.buttonRising(2))
 				gPattern.clearLatch();
@@ -199,8 +217,10 @@ void render(BelaContext* context, void*) {
 
 			if (gClock.consumeStepTick()) {
 				const int step = gClock.step();
+#if !GRIDS_BASS
 				if (step % 4 == 0)
 					gSyncPulseLeft = PepperPins::gCalib.trigPulseFrames;
+#endif
 				EngineInputs in;
 				in.mapX = gPattern.mapX();
 				in.mapY = gPattern.mapY();
@@ -229,15 +249,22 @@ void render(BelaContext* context, void*) {
 				const float loose = gKnobs.feelLoose01();
 				const float hhBase = PepperPins::gCalib.hhAccentBase;
 				const float hhPeak = PepperPins::gCalib.hhAccentPeak;
+				auto looseDelay = [&]() {
+					int delay = swing;
+					if (loose > 0.f)
+						delay += (int)(gLooseRng.nextU8() * loose
+							* gClock.stepPeriodFrames() * 0.12f / 255.f);
+					return delay;
+				};
+				[[maybe_unused]] int bdDelay = -1;
 				for (int p = 0; p < PepperPins::kNumParts; ++p) {
 					if (!res.trig[p])
 						continue;
 					float acc = res.level[p] / 255.f;
 					bool accOn = res.accent[p];
-					int delay = swing;
-					if (loose > 0.f)
-						delay += (int)(gLooseRng.nextU8() * loose
-							* gClock.stepPeriodFrames() * 0.12f / 255.f);
+					const int delay = looseDelay();
+					if (p == PepperPins::kBd)
+						bdDelay = delay;
 					float decay = -1.f;
 					if (p == PepperPins::kHh) {
 						acc = hhBase + (hhPeak - hhBase) * (res.accent[p] ? 1.f : 0.f);
@@ -247,20 +274,37 @@ void render(BelaContext* context, void*) {
 					gTriggers.scheduleHit((unsigned)p, delay, acc, accOn, decay);
 					gLedFlash[p] = (p == PepperPins::kFm) ? 700 : 900;
 				}
+#if GRIDS_BASS
+				const BassStep bass = BassLine::tick(gEngine.playStep(step),
+					gEngine.playStep((step + 1) % PepperPins::kStepsPerPattern), in,
+					gEngine.perturbation(PepperPins::kBd));
+				if (bass.trig) {
+					const int delay = bdDelay >= 0 ? bdDelay : looseDelay();
+					gBassVoice.schedule(delay * (int)anaRatio,
+						(float)(PepperPins::gCalib.bass.rootMidi + bass.semis),
+						bass.accent, bass.glide);
+				}
+#endif
 				gClock.afterTick();
 			}
 
 			gFill.process(gClock.subStepPhase(), gTriggers, gLedFlash);
 			gTriggers.process(1);
 			gTriggers.write(context, aFrame);
+#if !GRIDS_BASS
 			if (gSyncPulseLeft > 0)
 				gSyncPulseLeft--;
+#endif
 		}
 
 		if (context->audioOutChannels > 1) {
-			const float syncOut = gSyncPulseLeft > 0 ? PepperPins::gCalib.trigHigh : 0.f;
+#if GRIDS_BASS
+			const float rightOut = gBassVoice.process();
+#else
+			const float rightOut = gSyncPulseLeft > 0 ? PepperPins::gCalib.trigHigh : 0.f;
+#endif
 			audioWrite(context, n, 0, 0.f);
-			audioWrite(context, n, 1, syncOut);
+			audioWrite(context, n, 1, rightOut);
 		}
 
 		for (int p = 0; p < PepperPins::kNumParts; ++p) {
