@@ -1,10 +1,13 @@
 #include "BarLeds.h"
+#include "BassLine.h"
+#include "BassVoice.h"
 #include "DensityMacro.h"
 #include "FillRamp.h"
 #include "GridsEngine.h"
 #include "Patterns.h"
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -372,6 +375,136 @@ static void test_y_affects_bd() {
 	assert(changed);
 }
 
+static void test_bass_density_zero_silent() {
+	EngineInputs in = fullDensity();
+	in.density[0] = 0;
+	for (int s = 0; s < 32; ++s)
+		assert(!BassLine::tick(s, (s + 1) % 32, in, 0).trig);
+}
+
+static void test_bass_follows_kick() {
+	const int coords[] = {0, 64, 128, 192, 255};
+	const int densities[] = {32, 96, 160, 255};
+	for (int xi : coords) {
+		for (int yi : coords) {
+			for (int d : densities) {
+				GridsEngine e;
+				e.seed(11);
+				EngineInputs in = fullDensity();
+				in.mapX = (uint8_t)xi;
+				in.mapY = (uint8_t)yi;
+				in.chaos = 60;
+				in.density[0] = (uint8_t)d;
+				for (int s = 0; s < 32; ++s) {
+					const StepResult r = e.tick(s, in);
+					const BassStep b = BassLine::tick(s, (s + 1) % 32, in, e.perturbation(0));
+					if (r.trig[0])
+						assert(b.trig);
+					assert(b.level == r.level[0]);
+				}
+			}
+		}
+	}
+}
+
+static void test_bass_ignores_kick_drop() {
+	EngineInputs in = fullDensity();
+	in.muteBd = true;
+	bool any = false;
+	for (int s = 0; s < 32; ++s)
+		any = any || BassLine::tick(s, (s + 1) % 32, in, 0).trig;
+	assert(any);
+}
+
+static void test_bass_pitch() {
+	const int coords[] = {0, 64, 128, 192, 255};
+	for (int xi : coords) {
+		for (int yi : coords) {
+			EngineInputs in = fullDensity();
+			in.mapX = (uint8_t)xi;
+			in.mapY = (uint8_t)yi;
+			for (int s = 0; s < 32; ++s) {
+				const BassStep b = BassLine::tick(s, (s + 1) % 32, in, 0);
+				if (!b.trig)
+					continue;
+				assert(b.semis >= 0 && b.semis <= 12);
+				assert(std::find(kBassDegrees, kBassDegrees + kNumBassDegrees, b.semis)
+					!= kBassDegrees + kNumBassDegrees);
+				if (s % 16 == 0)
+					assert(b.semis == 0);
+				if (b.accent)
+					assert(b.semis == 0 || b.semis == 12);
+				const bool nextTrig = BassLine::tick((s + 1) % 32, (s + 2) % 32, in, 0).trig;
+				assert(b.glide == nextTrig);
+			}
+		}
+	}
+	assert(BassLine::semisFor(1, 192) == kBassDegrees[2]);
+	assert(BassLine::semisFor(1, 1) == kBassDegrees[kNumBassDegrees - 1]);
+	assert(BassLine::semisFor(4, 255) == 12);
+	assert(BassLine::semisFor(8, 255) == 0);
+}
+
+static void test_bass_deterministic() {
+	GridsEngine a, b;
+	a.seed(21);
+	b.seed(21);
+	EngineInputs in = fullDensity();
+	in.mapX = 100;
+	in.mapY = 40;
+	in.chaos = 200;
+	in.density[0] = 120;
+	for (int s = 0; s < 96; ++s) {
+		const int st = s % 32;
+		a.tick(st, in);
+		b.tick(st, in);
+		const BassStep ba = BassLine::tick(st, (st + 1) % 32, in, a.perturbation(0));
+		const BassStep bb = BassLine::tick(st, (st + 1) % 32, in, b.perturbation(0));
+		assert(ba.trig == bb.trig && ba.semis == bb.semis && ba.glide == bb.glide);
+	}
+}
+
+static void test_bass_voice() {
+	const float sr = 44100.f;
+	BassParams p;
+	for (int w = 0; w < 2; ++w) {
+		p.wave = w == 0 ? BassWave::kSaw : BassWave::kSquare;
+		BassVoice v;
+		v.setParams(p);
+		v.setup(sr);
+		for (int i = 0; i < 1000; ++i)
+			assert(v.process() == 0.f);
+
+		v.schedule(100, 33.f, true, true);
+		for (int i = 0; i < 100; ++i)
+			assert(v.process() == 0.f);
+		float peak = 0.f;
+		for (int i = 0; i < 4000; ++i) {
+			const float y = v.process();
+			assert(std::isfinite(y));
+			assert(std::fabs(y) <= p.level + 1e-6f);
+			peak = std::max(peak, std::fabs(y));
+		}
+		assert(peak > 0.05f);
+
+		v.schedule(0, 40.f, false, false);
+		for (int i = 0; i < (int)sr * 3; ++i) {
+			const float y = v.process();
+			assert(std::isfinite(y));
+			assert(std::fabs(y) <= p.level + 1e-6f);
+		}
+		assert(v.process() == 0.f);
+
+		v.schedule(0, 45.f, true, false);
+		for (int i = 0; i < 2000; ++i)
+			v.process();
+		v.release();
+		for (int i = 0; i < (int)(sr * 0.2f); ++i)
+			v.process();
+		assert(std::fabs(v.process()) < 1e-4f);
+	}
+}
+
 int main() {
 	test_patterns_meta();
 	test_density_zero_silent();
@@ -390,6 +523,12 @@ int main() {
 	test_hh_gap_matches_ticks();
 	test_hh_open_step();
 	test_level_at_matches_tick();
+	test_bass_density_zero_silent();
+	test_bass_follows_kick();
+	test_bass_ignores_kick_drop();
+	test_bass_pitch();
+	test_bass_deterministic();
+	test_bass_voice();
 	std::printf("All tests passed.\n");
 	return 0;
 }

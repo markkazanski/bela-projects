@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 17)
 add_executable(tests
   test_engine.cpp
   ../project/GridsEngine.cpp
+  ../project/BassLine.cpp
+  ../project/BassVoice.cpp
 )
 target_include_directories(tests PRIVATE ../project)
 

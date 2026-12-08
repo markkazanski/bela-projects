@@ -12,8 +12,14 @@
 // Knob full-scale: Knobs.cpp kKnobMax[] (measured CW on +12 V).
 // LEDs: use digitalWrite (not digitalWriteOnce) so state persists across blocks.
 // Audio out L: dead on this unit (no DC/AC at jack) — held at 0 in firmware.
-// Audio out R: quarter-note sync (step % 4, ~trigPulseFrames, trigHigh); FM trigger on CV 3.
+// Audio out R: bass line synth (GRIDS_BASS=1, tune gCalib.bass / BassConfig.h), or
+//   quarter-note sync (GRIDS_BASS=0: step % 4, ~trigPulseFrames, trigHigh). FM trigger on CV 3.
 
+#include "BassConfig.h"
+
+#ifndef GRIDS_BASS
+#define GRIDS_BASS 1
+#endif
 #ifndef GRIDS_HW_TEST
 #define GRIDS_HW_TEST 0
 #endif
@@ -50,6 +56,7 @@ struct Calib {
 	int hhDecayLeadFrames = 22;
 	int trigPulseFrames = 44;   // set in setup (~5 ms @ 22.05 kHz)
 	int trigGapFrames = 22;   // ~1 ms low before re-fire
+	BassParams bass;          // audio out R bass synth (GRIDS_BASS)
 };
 
 extern Calib gCalib;
