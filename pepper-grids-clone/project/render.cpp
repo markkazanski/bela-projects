@@ -321,12 +321,17 @@ void render(BelaContext* context, void*) {
 			for (int p = 0; p < kEngineVoices; ++p)
 				pert[p] = gEngine.perturbation(p);
 			const int clk = gClock.step();
+			uint16_t ledBits = 0;
+			for (int i = 0; i < 10; ++i) {
+				if (gLeds[i])
+					ledBits |= (uint16_t)(1u << i);
+			}
 			GuiSnapshot::publish(gPattern.mapX(), gPattern.mapY(), density, pert, clk,
 				gEngine.playStep(clk), gEngine.freezeStart(), gClock.running(),
 				gEngine.frozen(), bar.touching, bar.kickDrop, gPattern.squareActive(),
 				gKnobs.tempoBpm(), (uint8_t)(gKnobs.swing01() * 255.f + 0.5f),
 				(uint8_t)(chaos01 * 255.f + 0.5f), bar.touching && bar.kickDrop,
-				bar.touching, bar.touching, bar.touching);
+				bar.touching, bar.touching, bar.touching, ledBits);
 #endif
 			applyLeds(context, n);
 		}

@@ -19,6 +19,7 @@ std::atomic<uint32_t> sFlags{0};
 std::atomic<float> sBpm{120.f};
 std::atomic<uint8_t> sSwing{0};
 std::atomic<uint8_t> sChaos{0};
+std::atomic<uint16_t> sLeds{0};
 std::atomic<uint32_t> sSeq{0};
 
 static float levelWithPert(uint8_t raw, uint8_t pert) {
@@ -48,7 +49,7 @@ void GuiSnapshot::publish(uint8_t mapX, uint8_t mapY, const uint8_t density[4],
 	const uint8_t perturb[4], int clockStep, int audibleStep, int freezeStart,
 	bool running, bool frozen, bool fillActive, bool kickDrop, bool squareSource,
 	float bpm, uint8_t swing255, uint8_t chaos, bool muteBd, bool muteSd,
-	bool muteHh, bool muteFm) {
+	bool muteHh, bool muteFm, uint16_t leds) {
 	sMapX.store(mapX, std::memory_order_release);
 	sMapY.store(mapY, std::memory_order_release);
 	for (int p = 0; p < 4; ++p) {
@@ -81,6 +82,7 @@ void GuiSnapshot::publish(uint8_t mapX, uint8_t mapY, const uint8_t density[4],
 	sBpm.store(bpm, std::memory_order_release);
 	sSwing.store(swing255, std::memory_order_release);
 	sChaos.store(chaos, std::memory_order_release);
+	sLeds.store(leds, std::memory_order_release);
 	sSeq.fetch_add(1, std::memory_order_release);
 }
 
@@ -161,4 +163,5 @@ void GuiSnapshot::copyTo(float* out, unsigned maxFloats) {
 	out[146] = (float)density[1];
 	out[147] = (float)density[2];
 	out[148] = (float)density[3];
+	out[149] = (float)sLeds.load(std::memory_order_acquire);
 }

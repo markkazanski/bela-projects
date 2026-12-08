@@ -9,7 +9,8 @@ const DRUM_MAP = [
 ];
 
 const PARTS = ["BD", "SD", "HH", "FM"];
-const N_FLOATS = 149;
+const N_LEDS = 10;
+const N_FLOATS = 150;
 
 function uint32FromFloat(f) {
   const b = new ArrayBuffer(4);
@@ -59,6 +60,7 @@ function parseBuffer(buf) {
     swing: buf[143],
     chaos: buf[144],
     density: [buf[145], buf[146], buf[147], buf[148]],
+    leds: Math.round(buf[149]) & ((1 << N_LEDS) - 1),
     levels,
     fireW,
     accW,
@@ -88,18 +90,31 @@ function draw() {
   state = s;
 
   const margin = 16;
-  const topH = 36;
+  const topH = 58;
   const gap = 12;
-  const stack = width < 720;
+  const stack = width < 1000;
   const panelW = stack ? width - 2 * margin : (width - 2 * margin - gap) / 2;
-  const mapH = stack ? 220 : height - margin * 2 - topH;
-  const patH = stack ? height - mapH - margin * 3 - topH : mapH;
-  const mapX = margin;
-  const mapY = margin + topH;
-  const patX = stack ? margin : margin + panelW + gap;
-  const patY = stack ? mapY + mapH + gap : mapY;
+  const avail = height - 2 * margin - topH - (stack ? gap : 0);
+  // Stacked: give map roughly half so the 5×5 stays large; side-by-side: full column height.
+  const mapH = stack ? Math.floor(avail * 0.48) : avail;
+  const patH = stack ? avail - mapH : avail;
+
+  let mapX, mapY, patX, patY;
+  if (stack) {
+    // Pattern on top, map below when narrow.
+    patX = margin;
+    patY = margin + topH;
+    mapX = margin;
+    mapY = patY + patH + gap;
+  } else {
+    mapX = margin;
+    mapY = margin + topH;
+    patX = margin + panelW + gap;
+    patY = mapY;
+  }
 
   drawReadout(margin, 8, s);
+  drawLeds(margin, 30, Math.min(320, width - 2 * margin), s);
   drawMap(mapX, mapY, panelW, mapH, s);
   drawPattern(patX, patY, panelW, patH, s);
 }
@@ -118,13 +133,40 @@ function drawReadout(x, y, s) {
   );
 }
 
+function drawLeds(x, y, w, s) {
+  const gap = 6;
+  const d = Math.min(18, (w - gap * (N_LEDS - 1)) / N_LEDS);
+  for (let i = 0; i < N_LEDS; ++i) {
+    const on = (s.leds & (1 << i)) !== 0;
+    const cx = x + i * (d + gap) + d / 2;
+    const cy = y + d / 2;
+    if (on) {
+      fill(255, 210, 70);
+      stroke(255, 240, 160);
+      strokeWeight(1.5);
+    } else {
+      fill(48, 48, 52);
+      stroke(70);
+      strokeWeight(1);
+    }
+    circle(cx, cy, d);
+  }
+  fill(110);
+  noStroke();
+  textSize(11);
+  textAlign(LEFT, CENTER);
+  text("Pepper LEDs", x + N_LEDS * (d + gap) + 4, y + d / 2);
+}
+
 function drawMap(x, y, w, h, s) {
   fill(40);
   noStroke();
   rect(x, y, w, h, 6);
-  const cell = Math.min(w, h) / (DRUM_MAP.length + 1);
+  const labelPad = 24;
+  const pad = 12;
+  const cell = Math.min(w - pad * 2, h - labelPad - pad) / DRUM_MAP.length;
   const ox = x + (w - cell * DRUM_MAP.length) / 2;
-  const oy = y + (h - cell * DRUM_MAP.length) / 2;
+  const oy = y + (h - labelPad - cell * DRUM_MAP.length) / 2;
   for (let j = 0; j < DRUM_MAP.length; j++) {
     for (let i = 0; i < DRUM_MAP.length; i++) {
       const cx = ox + i * cell + cell / 2;
@@ -134,10 +176,10 @@ function drawMap(x, y, w, h, s) {
       stroke(70);
       strokeWeight(1);
       rect(ox + i * cell, oy + j * cell, cell - 2, cell - 2, 3);
-      fill(120);
+      fill(200);
       noStroke();
       textAlign(CENTER, CENTER);
-      textSize(Math.min(14, cell * 0.35));
+      textSize(Math.min(28, cell * 0.42));
       text(id, cx, cy);
     }
   }
