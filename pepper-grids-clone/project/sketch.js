@@ -8,7 +8,7 @@ const DRUM_MAP = [
   [24, 19, 17, 20, 22],
 ];
 
-const PARTS = ["BD", "SD", "HH", "FM"];
+const PARTS = ["BD", "SD", "HH", "BASS"];
 const N_LEDS = 10;
 const N_FLOATS = 150;
 
@@ -55,7 +55,7 @@ function parseBuffer(buf) {
     muteBd: (flags & 32) !== 0,
     muteSd: (flags & 64) !== 0,
     muteHh: (flags & 128) !== 0,
-    muteFm: (flags & 256) !== 0,
+    muteBass: (flags & 256) !== 0,
     bpm: buf[142],
     swing: buf[143],
     chaos: buf[144],
@@ -222,7 +222,7 @@ function drawPattern(x, y, w, h, s) {
     if (p === 0 && s.muteBd) mute = true;
     if (p === 1 && s.muteSd) mute = true;
     if (p === 2 && s.muteHh) mute = true;
-    if (p === 3 && s.muteFm) mute = true;
+    if (p === 3 && s.muteBass) mute = true;
     fill(mute ? 90 : 200);
     textAlign(RIGHT, CENTER);
     text(PARTS[p], ox - 8, ly + laneH / 2);
