@@ -1,4 +1,6 @@
 #include "GuiSnapshot.h"
+#include "BassConfig.h"
+#include "BassLine.h"
 #include "GridsEngine.h"
 #include "Patterns.h"
 #include <atomic>
@@ -6,7 +8,7 @@
 
 namespace {
 constexpr int kAccentThreshold = 192;
-constexpr int kFmVoice = 3;
+constexpr int kBassLane = 3;
 
 std::atomic<uint8_t> sMapX{128};
 std::atomic<uint8_t> sMapY{128};
@@ -49,7 +51,7 @@ void GuiSnapshot::publish(uint8_t mapX, uint8_t mapY, const uint8_t density[4],
 	const uint8_t perturb[4], int clockStep, int audibleStep, int freezeStart,
 	bool running, bool frozen, bool fillActive, bool kickDrop, bool squareSource,
 	float bpm, uint8_t swing255, uint8_t chaos, bool muteBd, bool muteSd,
-	bool muteHh, bool muteFm, uint16_t leds) {
+	bool muteHh, bool muteBass, uint16_t leds) {
 	sMapX.store(mapX, std::memory_order_release);
 	sMapY.store(mapY, std::memory_order_release);
 	for (int p = 0; p < 4; ++p) {
@@ -76,7 +78,7 @@ void GuiSnapshot::publish(uint8_t mapX, uint8_t mapY, const uint8_t density[4],
 		f |= 1u << 6;
 	if (muteHh)
 		f |= 1u << 7;
-	if (muteFm)
+	if (muteBass)
 		f |= 1u << 8;
 	sFlags.store(f, std::memory_order_release);
 	sBpm.store(bpm, std::memory_order_release);
@@ -100,7 +102,7 @@ void GuiSnapshot::copyTo(float* out, unsigned maxFloats) {
 	const bool muteBd = (flags & (1u << 5)) != 0;
 	const bool muteSd = (flags & (1u << 6)) != 0;
 	const bool muteHh = (flags & (1u << 7)) != 0;
-	const bool muteFm = (flags & (1u << 8)) != 0;
+	const bool muteBass = (flags & (1u << 8)) != 0;
 
 	bool fire[kLevels] = {};
 	bool accent[kLevels] = {};
@@ -129,20 +131,21 @@ void GuiSnapshot::copyTo(float* out, unsigned maxFloats) {
 		}
 	}
 	{
-		const int p = kFmVoice;
-		if (density[p] == 0 || muteFm) {
+		const int p = kBassLane;
+		if (density[p] == 0 || muteBass) {
 			for (int s = 0; s < Patterns::kSteps; ++s)
 				out[p * Patterns::kSteps + s] = 0.f;
 		} else {
-			const uint8_t thresh = (uint8_t)~density[p];
+			EngineInputs in{};
+			in.mapX = mapX;
+			in.mapY = mapY;
 			for (int s = 0; s < Patterns::kSteps; ++s) {
 				const int idx = p * Patterns::kSteps + s;
-				const uint8_t raw = GridsEngine::fmLevelAt((uint8_t)s, mapX, mapY);
-				const float level = levelWithPert(raw, pert[p]);
-				out[idx] = level;
-				if (level > (float)thresh) {
+				const uint8_t level = BassLine::levelAt(s, in, pert[0]);
+				out[idx] = (float)level;
+				if (BassLine::wouldTrigger(level, density[p])) {
 					fire[idx] = true;
-					if (level > (float)kAccentThreshold)
+					if (level > kBassAccentLevel)
 						accent[idx] = true;
 				}
 			}

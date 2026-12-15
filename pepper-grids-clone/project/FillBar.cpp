@@ -43,7 +43,7 @@ void FillBar::process(float subPhase, TriggerOut& out, int* ledFlash) {
 		if (ledFlash)
 			ledFlash[1] = 800;
 	} else {
-		out.fireNow(PepperPins::kHh, PepperPins::gCalib.hhAccentBase, true, 0.f);
+		out.fireNow(PepperPins::kHh, PepperPins::gCalib.hhAccentBase, true);
 		if (ledFlash)
 			ledFlash[2] = 600;
 	}

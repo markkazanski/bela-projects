@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 add_executable(tests
   test_engine.cpp
   ../project/GridsEngine.cpp
+  ../project/BassCvOut.cpp
   ../project/BassLine.cpp
   ../project/BassVoice.cpp
 )

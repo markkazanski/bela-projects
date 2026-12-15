@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "BarLeds.h"
+#include "BassCvOut.h"
 #include "BassLine.h"
 #include "BassVoice.h"
 #include "DensityMacro.h"
@@ -33,10 +34,11 @@ static GuiView gGui;
 #endif
 
 static int gLedFlash[PepperPins::kNumParts] = {};
+static int gBassLedFlash = 0;
 static bool gLeds[10] = {};
 static bool gLedDirty = false;
 static BarTouches gBarTouches;
-static int gHhOpenStep = -1;
+static BassCvOut gBassCv;
 #if GRIDS_BASS
 static BassVoice gBassVoice;
 #else
@@ -125,8 +127,6 @@ bool setup(BelaContext* context, void*) {
 		PepperPins::msToFrames(context->analogSampleRate, 5.f);
 	PepperPins::gCalib.trigGapFrames =
 		PepperPins::msToFrames(context->analogSampleRate, 1.f);
-	PepperPins::gCalib.hhDecayLeadFrames =
-		PepperPins::msToFrames(context->analogSampleRate, 1.f);
 
 	if (!gKnobs.setup(context))
 		return false;
@@ -137,6 +137,7 @@ bool setup(BelaContext* context, void*) {
 #else
 	gClock.setup(context->analogSampleRate);
 	gTriggers.setup(context->analogSampleRate);
+	gBassCv.setup(PepperPins::gCalib.bassCv, PepperPins::gCalib.trigGapFrames);
 	gTrill.setup();
 	gEngine.seed(0x12345678u);
 	gLooseRng.seed(0xBEEFBEEFu);
@@ -188,15 +189,17 @@ void render(BelaContext* context, void*) {
 
 			if (gKnobs.buttonRising(0)) {
 				gClock.setRunning(!gClock.running());
+				if (!gClock.running()) {
+					gBassCv.release();
 #if GRIDS_BASS
-				if (!gClock.running())
 					gBassVoice.release();
 #endif
+				}
 			}
 			if (gKnobs.buttonRising(1)) {
 				gClock.requestReset();
 				gEngine.resetPattern();
-				gHhOpenStep = -1;
+				gBassCv.release();
 #if GRIDS_BASS
 				gBassVoice.release();
 #endif
@@ -214,6 +217,7 @@ void render(BelaContext* context, void*) {
 			gClock.setSwing(gKnobs.swing01());
 			gClock.process(1);
 			gTriggers.setStepPeriodFrames(gClock.stepPeriodFrames());
+			gBassCv.setStepPeriodFrames(gClock.stepPeriodFrames());
 
 			if (gClock.consumeStepTick()) {
 				const int step = gClock.step();
@@ -230,19 +234,18 @@ void render(BelaContext* context, void*) {
 					chaos01 = std::min(1.f, chaos01 + barChaos.size * 0.35f);
 				in.chaos = (uint8_t)(chaos01 * 255.f + 0.5f);
 				const BarSample bar = gTrill.bar();
-				for (int p = 0; p < PepperPins::kNumParts; ++p) {
-					const uint8_t d = gKnobs.partDensity(p);
-					in.density[p] = bar.densityMode
-						? applyDensityMacro(d, bar.densityMacro)
-						: d;
-				}
+				auto macroDensity = [&](int knob) {
+					const uint8_t d = gKnobs.partDensity(knob);
+					return bar.densityMode ? applyDensityMacro(d, bar.densityMacro) : d;
+				};
+				for (int p = 0; p < PepperPins::kNumParts; ++p)
+					in.density[p] = macroDensity(p);
+				in.density[kEngineVoices - 1] = 0;
+				const uint8_t bassDensity = macroDensity(PepperPins::kBassKnob);
 				in.muteBd = bar.touching && bar.kickDrop;
 				in.muteSd = bar.touching;
 				in.muteHh = bar.touching;
-				in.muteFm = bar.touching;
-
-				if (step % 16 == 0)
-					gHhOpenStep = gEngine.hhOpenStep(step, in);
+				in.muteFm = true;
 
 				StepResult res = gEngine.tick(step, in);
 				const int swing = gClock.swingDelayFrames();
@@ -256,7 +259,7 @@ void render(BelaContext* context, void*) {
 							* gClock.stepPeriodFrames() * 0.12f / 255.f);
 					return delay;
 				};
-				[[maybe_unused]] int bdDelay = -1;
+				int bdDelay = -1;
 				for (int p = 0; p < PepperPins::kNumParts; ++p) {
 					if (!res.trig[p])
 						continue;
@@ -265,56 +268,60 @@ void render(BelaContext* context, void*) {
 					const int delay = looseDelay();
 					if (p == PepperPins::kBd)
 						bdDelay = delay;
-					float decay = -1.f;
 					if (p == PepperPins::kHh) {
 						acc = hhBase + (hhPeak - hhBase) * (res.accent[p] ? 1.f : 0.f);
 						accOn = true;
-						decay = (step == gHhOpenStep) ? 1.f : 0.f;
 					}
-					gTriggers.scheduleHit((unsigned)p, delay, acc, accOn, decay);
-					gLedFlash[p] = (p == PepperPins::kFm) ? 700 : 900;
+					gTriggers.scheduleHit((unsigned)p, delay, acc, accOn);
+					gLedFlash[p] = 900;
 				}
-#if GRIDS_BASS
 				const BassStep bass = BassLine::tick(gEngine.playStep(step),
 					gEngine.playStep((step + 1) % PepperPins::kStepsPerPattern), in,
-					gEngine.perturbation(PepperPins::kBd));
+					gEngine.perturbation(PepperPins::kBd), bassDensity);
 				if (bass.trig) {
 					const int delay = bdDelay >= 0 ? bdDelay : looseDelay();
+					gBassCv.schedule(delay, bass.semis, bass.accent, bass.glide);
+#if GRIDS_BASS
 					gBassVoice.schedule(delay * (int)anaRatio,
 						(float)(PepperPins::gCalib.bass.rootMidi + bass.semis),
 						bass.accent, bass.glide);
-				}
 #endif
+					gBassLedFlash = 700;
+				}
 				gClock.afterTick();
 			}
 
 			gFill.process(gClock.subStepPhase(), gTriggers, gLedFlash);
 			gTriggers.process(1);
 			gTriggers.write(context, aFrame);
+			gBassCv.process(1);
+			analogWriteOnce(context, aFrame, PepperPins::kOutBassGate, gBassCv.gateOut());
+			analogWriteOnce(context, aFrame, PepperPins::kOutBassPitch, gBassCv.pitchOut());
+			analogWriteOnce(context, aFrame, PepperPins::kOutBassAccent, gBassCv.accentOut());
 #if !GRIDS_BASS
 			if (gSyncPulseLeft > 0)
 				gSyncPulseLeft--;
 #endif
 		}
 
-		if (context->audioOutChannels > 1) {
+		if (n < context->audioFrames) {
 #if GRIDS_BASS
-			const float rightOut = gBassVoice.process();
+			const float bassOut = gBassVoice.process();
 #else
-			const float rightOut = gSyncPulseLeft > 0 ? PepperPins::gCalib.trigHigh : 0.f;
+			const float bassOut = gSyncPulseLeft > 0 ? PepperPins::gCalib.trigHigh : 0.f;
 #endif
-			audioWrite(context, n, 0, 0.f);
-			audioWrite(context, n, 1, rightOut);
+			for (unsigned ch = 0; ch < context->audioOutChannels; ++ch)
+				audioWrite(context, n, ch, ch == PepperPins::kAudioBass ? bassOut : 0.f);
 		}
 
 		for (int p = 0; p < PepperPins::kNumParts; ++p) {
 			if (gLedFlash[p] > 0)
 				gLedFlash[p]--;
-			if (p < 3)
-				setLed(p, gLedFlash[p] > 0);
-			else if (p == PepperPins::kFm)
-				setLed(3, gLedFlash[p] > 0);
+			setLed(p, gLedFlash[p] > 0);
 		}
+		if (gBassLedFlash > 0)
+			gBassLedFlash--;
+		setLed(3, gBassLedFlash > 0);
 		const int s = gClock.step();
 		setLed(4, s < 8);
 		setLed(5, s >= 8 && s < 16);
@@ -375,7 +382,7 @@ void render(BelaContext* context, void*) {
 				gEngine.frozen(), bar.touching, bar.kickDrop, gPattern.squareActive(),
 				gKnobs.tempoBpm(), (uint8_t)(gKnobs.swing01() * 255.f + 0.5f),
 				(uint8_t)(chaos01 * 255.f + 0.5f), bar.touching && bar.kickDrop,
-				bar.touching, bar.touching, bar.touching, ledBits);
+				bar.touching, bar.touching, !gClock.running(), ledBits);
 #endif
 			applyLeds(context, n);
 		}

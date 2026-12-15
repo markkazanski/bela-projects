@@ -1,6 +1,6 @@
 # Pepper Grids clone
 
-Independent Bela + Pepper project: Grids-style sequencer (BD / SD / HH) plus a 4th FM voice driven from the mirrored map, and a built-in bass synth on audio out R that follows the kick lane. Control with Pepper knobs and buttons, Trill Square (pattern X/Y) and Trill Bar (fills). **Internal clock only** — CV input jacks are not used (Eurorack +12 V, knob-only mode).
+Independent Bela + Pepper project: Grids-style sequencer (BD / SD / HH) plus a bass voice that follows the kick lane, with gate / 1V/Oct pitch / accent CVs and a built-in bass synth on audio out L. Control with Pepper knobs and buttons, Trill Square (pattern X/Y) and Trill Bar (fills). **Internal clock only** — CV input jacks are not used (Eurorack +12 V, knob-only mode).
 
 ## Deploy
 
@@ -14,7 +14,7 @@ Open `pepper-grids-clone` in the Bela IDE and run.
 
 ## Pattern view (browser)
 
-While the project is running, open **http://bela.local/gui** (or use the **GUI** button in the Bela IDE). The view is read-only: a **5×5 map** with the current pattern position and a **4×32** grid (BD / SD / HH / FM) showing step levels, density gating, accents, playhead, freeze loop, and Bar fill state. Set `GRIDS_GUI` to `0` in [PepperPins.h](project/PepperPins.h) to disable the GUI task.
+While the project is running, open **http://bela.local/gui** (or use the **GUI** button in the Bela IDE). The view is read-only: a **5×5 map** with the current pattern position and a **4×32** grid (BD / SD / HH / BASS) showing step levels, density gating, accents, playhead, freeze loop, and Bar fill state. Set `GRIDS_GUI` to `0` in [PepperPins.h](project/PepperPins.h) to disable the GUI task.
 
 ## Hardware bring-up
 
@@ -77,16 +77,18 @@ If errors persist:
 ### 3. Normal run checklist
 
 - [ ] Knob 6 centre ≈ 140 BPM
-- [ ] Knobs 0–3: per-voice density; knobs 4/5: map X/Y
+- [ ] Knobs 0–2: BD / SD / HH density; knob 3: bass density; knobs 4/5: map X/Y
 - [ ] Knob 7: Feel (CCW half = swing; CW half = looseness + chaos)
 - [ ] Buttons: run/stop, reset, clear Square latch, hold freeze
 - [ ] Bar: all rate zones; light touch keeps BD; hard press kick drop
 - [ ] Bar: one finger — one LED tracks along the row; two fingers — two LEDs show spacing
 - [ ] Bar: two-finger pinch thins, spread fattens; release restores knob densities
 - [ ] Square: latch, knob takeover, palm ignored; LEDs 4–7 track quadrant while touching; LED 8 latched or blinks on I2C loss
-- [ ] FM drum: **CV 3** → trigger on your FM voice
-- [ ] Bass: **audio out R** → mixer/line in; plays with every kick, knob 0 thins/fattens it, keeps playing during Bar kick drop, stops on run/stop and reset
-- [ ] Hi-hat: **CV 6** level on every hit (`hhAccentBase` / `hhAccentPeak`); **CV 7** → decay (one open hat per bar; tune `hhDecayOpen`)
+- [ ] Drums: **CV 0 / 1 / 3** → BD / SD / HH triggers; **CV 2** → snare accent
+- [ ] Hi-hat: **CV 4** level on every hit (`hhAccentBase` / `hhAccentPeak`)
+- [ ] Bass synth: **audio out L** → mixer/line in; follows the kick lane, knob 3 thins/fattens it, keeps playing during Bar kick drop, stops on run/stop and reset
+- [ ] Bass CV: **CV 5** gate, **CV 6** pitch (1V/Oct, see calibration below), **CV 7** accent → external mono voice; matches the audio out L line
+- [ ] Audio out R silent
 - [ ] No underruns; CPU stable
 
 Record any pin or polarity changes in the `PepperPins.h` comment block.
@@ -95,7 +97,8 @@ Record any pin or polarity changes in the `PepperPins.h` comment block.
 
 | Knob | Function |
 |------|----------|
-| 0 / 1 / 2 / 3 | BD / SD / HH / FM density (CCW = silent) |
+| 0 / 1 / 2 | BD / SD / HH density (CCW = silent) |
+| 3 | Bass density (CCW = silent) |
 | 4 / 5 | Map X / Y |
 | 6 | Tempo 40–240 BPM |
 | 7 | Feel: 0–50% swing; 50–100% looseness + chaos (Trill Bar still adds chaos on touch) |
@@ -109,26 +112,31 @@ Record any pin or polarity changes in the `PepperPins.h` comment block.
 
 | Audio out | Signal |
 |-----------|--------|
-| R | Bass line (see below). With `GRIDS_BASS` set to `0` in [PepperPins.h](project/PepperPins.h): quarter-note sync instead (1 pulse/beat, step % 4; ~5 ms at `trigHigh`; not swung) |
-| L | Unused (dead jack on this unit) |
+| L | Bass line synth (see below). With `GRIDS_BASS` set to `0` in [PepperPins.h](project/PepperPins.h): quarter-note sync instead (1 pulse/beat, step % 4; ~5 ms at `trigHigh`; not swung) |
+| R | Unused (held at 0) |
 
 | CV out | Signal |
 |--------|--------|
-| 0 / 1 / 2 / 3 | BD / SD / HH / FM trigger (~5 ms) |
-| 4 / 5 / 6 | BD / SD / HH accent (BD/SD gate-style; HH is a level on every hit via `hhAccentBase` / `hhAccentPeak`) |
-| 7 | HH decay CV (~one open hat per 16-step bar; `hhDecayClosed` / `hhDecayOpen` in [PepperPins.h](project/PepperPins.h)) |
+| 0 | BD trigger (~5 ms) |
+| 1 | SD trigger (~5 ms) |
+| 2 | SD accent (gate-style, high with accented snare triggers) |
+| 3 | HH trigger (~5 ms) |
+| 4 | HH accent level (every hit, `hhAccentBase` / `hhAccentPeak`) |
+| 5 | Bass gate |
+| 6 | Bass pitch, 1V/Oct relative to `rootMidi` |
+| 7 | Bass accent (high with the gate on accented bass notes) |
 
-**Hi-hat accent (CV 6):** Every HH trigger sends a voltage in a narrow range—unaccented steps use `hhAccentBase`, accented steps use `hhAccentPeak` (defaults 0.35 / 0.55). Trill Bar fill hats are fixed at `hhAccentBase`. Set `hhAccentBase` to `0` if your module needs a gate-only accent input.
+**Hi-hat accent (CV 4):** Every HH trigger sends a voltage in a narrow range—unaccented steps use `hhAccentBase`, accented steps use `hhAccentPeak` (defaults 0.35 / 0.55). Trill Bar fill hats are fixed at `hhAccentBase`. Set `hhAccentBase` to `0` if your module needs a gate-only accent input.
 
-**Hi-hat decay (CV 7):** At the start of each bar (steps 0 and 16) the firmware picks at most one open-hat step: an HH hit with room to ring (gap ≥ 2 to the next hat), preferring off-beat “and” positions. All other hats are closed. CV 7 updates ~1 ms before the trigger and holds until the next HH hit. Patch **CV 7 → hat DECAY CV**.
+**Bass CV (CV 5–7):** Driven by [BassCvOut.cpp](project/BassCvOut.cpp) from the same notes as the audio out L synth (and still driven with `GRIDS_BASS` set to `0`). The gate opens with the note (same swing/looseness delay as the kick) and stays high for `gateFrac` of a step (default half). When the next step also plays, the gate is held into it (legato) so an external envelope does not re-trigger; otherwise a back-to-back note drops the gate ~1 ms first. Pitch updates at the note start and holds between notes. Accent follows the gate on accented notes.
 
-FM pattern lane reads the Grids map at the mirrored position `(255−X, 255−Y)` using snare (SD) node data — related groove, opposite corner of the pad.
+**1V/Oct calibration (CV 6):** Pitch DAC value = `pitchOffset + semitones / 12 × pitchPerOct`, in `BassCvCalib` in [BassConfig.h](project/BassConfig.h) (`gCalib.bassCv`). The default `pitchPerOct = 0.2` assumes DAC 0..1 = 0..5 V. Measure CV 6 on the root and the octave with a multimeter or tuner, set `pitchPerOct` so the difference is exactly 1 V, then use `pitchOffset` to move the root. Check across at least three octaves by temporarily adding wider intervals to `kBassDegrees`. `gateHigh` sets the gate/accent level.
 
-## Bass line (audio out R)
+## Bass line (audio out L, CV 5–7)
 
 A mono synth in [BassVoice.cpp](project/BassVoice.cpp) (PolyBLEP saw or square → resonant lowpass → decaying amp and filter envelopes, with glide) plays a line generated by [BassLine.cpp](project/BassLine.cpp):
 
-- **Rhythm:** reads the Grids **BD** lane at the current map position, with the kick's chaos perturbation. It uses knob 0's BD density plus `kBassDensityBias`, so it plays on every kick and also on near-threshold "ghost kick" steps. Knob 0 and the Bar density macro thin or thicken kick and bass together. Swing and looseness use the kick's timing.
+- **Rhythm:** reads the Grids **BD** lane at the current map position, with the kick's chaos perturbation. Its density is **knob 3** plus `kBassDensityBias`: with knobs 0 and 3 at the same position it plays on every kick and also on near-threshold "ghost kick" steps; turn knob 3 down for a sparser bass, or up for a busier one, independent of the kick. The Bar density macro scales both. Swing and looseness use the kick's timing.
 - **Pitch:** Grids gives each step a level (0–255); the bass quantizes it to `kBassDegrees` (default minor pentatonic + octave, in semitones above `rootMidi`). The first step of each 16-step bar plays the root. Accented steps (level > 192) play the root, or the octave on odd beats. Lower levels walk down the table, so strong beats anchor the root and ghost steps become passing notes. Moving the Square changes the rhythm and the melody together.
 - **Feel:** accents open the filter further and play louder. When the next step also plays, the note is tied and glides into it.
 - **Interaction:** a hard Bar press (kick drop) mutes the kick but **not** the bass. Freeze loops the bass with the drums. Run/stop and reset release the note.
@@ -149,7 +157,7 @@ i2cdetect -y -r 1
 cmake -S test -B build && cmake --build build && ctest --test-dir build
 ```
 
-Covers the Grids engine, the bass line pattern logic, and a bass voice sanity check.
+Covers the Grids engine, the bass line pattern logic, the bass gate/pitch/accent CV timing, and a bass voice sanity check.
 
 Regenerate patterns: `python3 tools/gen_patterns.py`
 
