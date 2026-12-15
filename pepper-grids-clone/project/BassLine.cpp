@@ -11,11 +11,11 @@ uint8_t BassLine::levelAt(int playStep, const EngineInputs& in, uint8_t bdPertur
 	return 255;
 }
 
-bool BassLine::wouldTrigger(uint8_t level, uint8_t bdDensity) {
-	if (bdDensity == 0 || level == 0)
+bool BassLine::wouldTrigger(uint8_t level, uint8_t density) {
+	if (density == 0 || level == 0)
 		return false;
-	const int density = std::min(255, (int)bdDensity + kBassDensityBias);
-	const uint8_t threshold = (uint8_t)~(uint8_t)density;
+	const int biased = std::min(255, (int)density + kBassDensityBias);
+	const uint8_t threshold = (uint8_t)~(uint8_t)biased;
 	return level > threshold;
 }
 
@@ -32,9 +32,8 @@ int8_t BassLine::semisFor(int playStep, uint8_t level) {
 }
 
 BassStep BassLine::tick(int playStep, int nextPlayStep, const EngineInputs& in,
-	uint8_t bdPerturbation) {
+	uint8_t bdPerturbation, uint8_t density) {
 	BassStep out;
-	const uint8_t density = in.density[0];
 	const uint8_t level = levelAt(playStep, in, bdPerturbation);
 	out.level = level;
 	if (!wouldTrigger(level, density))

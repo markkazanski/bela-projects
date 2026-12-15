@@ -20,47 +20,27 @@ void TriggerOut::tryStartPulse(unsigned part) {
 	}
 	mPulseLeft[part] = adaptivePulseWidth();
 	mAccentHeld[part] = mPendingAccent[part];
-	if (part == PepperPins::kHh) {
+	if (part == PepperPins::kHh)
 		mAccentOn[part] = true;
-	} else if (part < PepperPins::kNumAccentParts) {
+	else
 		mAccentOn[part] = mPendingHasAccent[part];
-	}
-	if (part == PepperPins::kHh && mPendingDecay[part] >= 0.f) {
-		mHhDecayLive = mPendingDecay[part];
-		mHhDecayPrimed = false;
-	}
 }
 
 void TriggerOut::scheduleHit(unsigned part, int delayFrames, float accent01,
-	bool hasAccent, float decay01) {
+	bool hasAccent) {
 	mPendingAccent[part] = accent01;
 	mPendingHasAccent[part] = hasAccent;
-	mPendingDecay[part] = decay01;
-	if (part == PepperPins::kHh)
-		mHhDecayPrimed = false;
 	mDelayLeft[part] = std::max(mGapFrames, delayFrames);
 }
 
-void TriggerOut::fireNow(unsigned part, float accent01, bool hasAccent, float decay01) {
+void TriggerOut::fireNow(unsigned part, float accent01, bool hasAccent) {
 	mPendingAccent[part] = accent01;
 	mPendingHasAccent[part] = hasAccent;
-	mPendingDecay[part] = decay01;
-	if (part == PepperPins::kHh)
-		mHhDecayPrimed = false;
 	mDelayLeft[part] = mGapFrames;
 }
 
 void TriggerOut::process(int analogFrames) {
-	const int hh = PepperPins::kHh;
-	const int lead = PepperPins::gCalib.hhDecayLeadFrames;
-
 	for (int n = 0; n < analogFrames; ++n) {
-		if (!mHhDecayPrimed && mPendingDecay[hh] >= 0.f && mDelayLeft[hh] > 0
-			&& mDelayLeft[hh] <= lead) {
-			mHhDecayLive = mPendingDecay[hh];
-			mHhDecayPrimed = true;
-		}
-
 		for (unsigned p = 0; p < PepperPins::kNumParts; ++p) {
 			if (mDelayLeft[p] > 0) {
 				mDelayLeft[p]--;
@@ -71,10 +51,8 @@ void TriggerOut::process(int analogFrames) {
 			}
 			if (mPulseLeft[p] > 0) {
 				mPulseLeft[p]--;
-				if (mPulseLeft[p] == 0) {
-					if (p < PepperPins::kNumAccentParts)
-						mAccentOn[p] = false;
-				}
+				if (mPulseLeft[p] == 0)
+					mAccentOn[p] = false;
 			}
 			if (mPendingTrig[p] && mPulseLeft[p] <= 0 && mDelayLeft[p] <= 0) {
 				tryStartPulse(p);
@@ -90,21 +68,16 @@ void TriggerOut::write(BelaContext* ctx, unsigned aFrame) const {
 		const float trig = mPulseLeft[p] > 0 ? hi : 0.f;
 		analogWriteOnce(ctx, aFrame, PepperPins::kOutTrig[p], trig);
 	}
-	for (unsigned p = 0; p < PepperPins::kNumAccentParts; ++p) {
-		if (mAccentOn[p]) {
-			float a;
-			if (p == PepperPins::kHh)
-				a = mAccentHeld[p];
-			else
-				a = PepperPins::gCalib.accentLow
-					+ (PepperPins::gCalib.accentHigh - PepperPins::gCalib.accentLow)
-						* mAccentHeld[p];
-			analogWriteOnce(ctx, aFrame, PepperPins::kOutAccent[p], a);
-		} else {
-			analogWriteOnce(ctx, aFrame, PepperPins::kOutAccent[p], 0.f);
-		}
-	}
-	const float& c = PepperPins::gCalib.hhDecayClosed;
-	const float& o = PepperPins::gCalib.hhDecayOpen;
-	analogWriteOnce(ctx, aFrame, PepperPins::kOutHhDecay, c + (o - c) * mHhDecayLive);
+
+	const unsigned sd = PepperPins::kSd;
+	float sdAcc = 0.f;
+	if (mAccentOn[sd])
+		sdAcc = PepperPins::gCalib.accentLow
+			+ (PepperPins::gCalib.accentHigh - PepperPins::gCalib.accentLow)
+				* mAccentHeld[sd];
+	analogWriteOnce(ctx, aFrame, PepperPins::kOutSdAccent, sdAcc);
+
+	const unsigned hh = PepperPins::kHh;
+	analogWriteOnce(ctx, aFrame, PepperPins::kOutHhAccent,
+		mAccentOn[hh] ? mAccentHeld[hh] : 0.f);
 }
