@@ -1,4 +1,5 @@
 #include "BarLeds.h"
+#include "BassCvOut.h"
 #include "BassLine.h"
 #include "BassVoice.h"
 #include "DensityMacro.h"
@@ -377,9 +378,17 @@ static void test_y_affects_bd() {
 
 static void test_bass_density_zero_silent() {
 	EngineInputs in = fullDensity();
-	in.density[0] = 0;
 	for (int s = 0; s < 32; ++s)
-		assert(!BassLine::tick(s, (s + 1) % 32, in, 0).trig);
+		assert(!BassLine::tick(s, (s + 1) % 32, in, 0, 0).trig);
+}
+
+static void test_bass_density_independent_of_kick() {
+	EngineInputs in = fullDensity();
+	in.density[0] = 0;
+	bool any = false;
+	for (int s = 0; s < 32; ++s)
+		any = any || BassLine::tick(s, (s + 1) % 32, in, 0, 255).trig;
+	assert(any);
 }
 
 static void test_bass_follows_kick() {
@@ -397,7 +406,8 @@ static void test_bass_follows_kick() {
 				in.density[0] = (uint8_t)d;
 				for (int s = 0; s < 32; ++s) {
 					const StepResult r = e.tick(s, in);
-					const BassStep b = BassLine::tick(s, (s + 1) % 32, in, e.perturbation(0));
+					const BassStep b = BassLine::tick(s, (s + 1) % 32, in, e.perturbation(0),
+						(uint8_t)d);
 					if (r.trig[0])
 						assert(b.trig);
 					assert(b.level == r.level[0]);
@@ -412,7 +422,7 @@ static void test_bass_ignores_kick_drop() {
 	in.muteBd = true;
 	bool any = false;
 	for (int s = 0; s < 32; ++s)
-		any = any || BassLine::tick(s, (s + 1) % 32, in, 0).trig;
+		any = any || BassLine::tick(s, (s + 1) % 32, in, 0, 255).trig;
 	assert(any);
 }
 
@@ -424,7 +434,7 @@ static void test_bass_pitch() {
 			in.mapX = (uint8_t)xi;
 			in.mapY = (uint8_t)yi;
 			for (int s = 0; s < 32; ++s) {
-				const BassStep b = BassLine::tick(s, (s + 1) % 32, in, 0);
+				const BassStep b = BassLine::tick(s, (s + 1) % 32, in, 0, 255);
 				if (!b.trig)
 					continue;
 				assert(b.semis >= 0 && b.semis <= 12);
@@ -434,7 +444,8 @@ static void test_bass_pitch() {
 					assert(b.semis == 0);
 				if (b.accent)
 					assert(b.semis == 0 || b.semis == 12);
-				const bool nextTrig = BassLine::tick((s + 1) % 32, (s + 2) % 32, in, 0).trig;
+				const bool nextTrig = BassLine::tick((s + 1) % 32, (s + 2) % 32, in, 0,
+					255).trig;
 				assert(b.glide == nextTrig);
 			}
 		}
@@ -458,8 +469,8 @@ static void test_bass_deterministic() {
 		const int st = s % 32;
 		a.tick(st, in);
 		b.tick(st, in);
-		const BassStep ba = BassLine::tick(st, (st + 1) % 32, in, a.perturbation(0));
-		const BassStep bb = BassLine::tick(st, (st + 1) % 32, in, b.perturbation(0));
+		const BassStep ba = BassLine::tick(st, (st + 1) % 32, in, a.perturbation(0), 120);
+		const BassStep bb = BassLine::tick(st, (st + 1) % 32, in, b.perturbation(0), 120);
 		assert(ba.trig == bb.trig && ba.semis == bb.semis && ba.glide == bb.glide);
 	}
 }
@@ -505,6 +516,91 @@ static void test_bass_voice() {
 	}
 }
 
+static BassCvOut makeBassCv() {
+	BassCvOut cv;
+	cv.setup(BassCvCalib{}, 5);
+	cv.setStepPeriodFrames(100.f);
+	return cv;
+}
+
+static void test_bass_cv_gate_timing() {
+	BassCvOut cv = makeBassCv();
+	assert(!cv.gate() && cv.gateOut() == 0.f);
+	cv.schedule(10, 0, false, false);
+	cv.process(9);
+	assert(!cv.gate());
+	cv.process(1);
+	assert(cv.gate() && cv.gateOut() == BassCvCalib{}.gateHigh);
+	cv.process(49);
+	assert(cv.gate());
+	cv.process(1);
+	assert(!cv.gate());
+}
+
+static void test_bass_cv_pitch() {
+	BassCvOut cv = makeBassCv();
+	const float eps = 1e-5f;
+	assert(std::fabs(cv.pitchFor(0) - 0.f) < eps);
+	assert(std::fabs(cv.pitchFor(12) - 0.2f) < eps);
+	assert(std::fabs(cv.pitchFor(7) - 0.2f * 7.f / 12.f) < eps);
+	assert(cv.pitchFor(120) == 1.f);
+	cv.schedule(1, 7, false, false);
+	cv.process(1);
+	assert(std::fabs(cv.pitchOut() - cv.pitchFor(7)) < eps);
+	cv.process(200);
+	assert(!cv.gate());
+	assert(std::fabs(cv.pitchOut() - cv.pitchFor(7)) < eps);
+}
+
+static void test_bass_cv_tie_holds_gate() {
+	BassCvOut cv = makeBassCv();
+	cv.schedule(1, 0, true, true);
+	cv.process(1);
+	assert(cv.gate() && cv.accent());
+	for (int i = 0; i < 99; ++i) {
+		cv.process(1);
+		assert(cv.gate());
+	}
+	cv.schedule(1, 12, false, false);
+	cv.process(1);
+	assert(cv.gate() && !cv.accent());
+	assert(std::fabs(cv.pitchOut() - cv.pitchFor(12)) < 1e-5f);
+}
+
+static void test_bass_cv_retrigger_gap() {
+	BassCvOut cv = makeBassCv();
+	cv.schedule(1, 0, false, false);
+	cv.process(20);
+	assert(cv.gate());
+	cv.schedule(1, 3, true, false);
+	cv.process(1);
+	assert(!cv.gate() && !cv.accent());
+	assert(std::fabs(cv.pitchOut() - cv.pitchFor(3)) < 1e-5f);
+	cv.process(4);
+	assert(!cv.gate());
+	cv.process(1);
+	assert(cv.gate() && cv.accent());
+}
+
+static void test_bass_cv_accent_and_release() {
+	BassCvOut cv = makeBassCv();
+	cv.schedule(1, 0, false, false);
+	cv.process(1);
+	assert(cv.gate() && !cv.accent() && cv.accentOut() == 0.f);
+	cv.process(100);
+	cv.schedule(1, 0, true, true);
+	cv.process(1);
+	assert(cv.accent() && cv.accentOut() > 0.f);
+	cv.release();
+	assert(!cv.gate() && !cv.accent());
+	cv.process(500);
+	assert(!cv.gate());
+	cv.schedule(3, 0, false, false);
+	cv.release();
+	cv.process(10);
+	assert(!cv.gate());
+}
+
 int main() {
 	test_patterns_meta();
 	test_density_zero_silent();
@@ -524,11 +620,17 @@ int main() {
 	test_hh_open_step();
 	test_level_at_matches_tick();
 	test_bass_density_zero_silent();
+	test_bass_density_independent_of_kick();
 	test_bass_follows_kick();
 	test_bass_ignores_kick_drop();
 	test_bass_pitch();
 	test_bass_deterministic();
 	test_bass_voice();
+	test_bass_cv_gate_timing();
+	test_bass_cv_pitch();
+	test_bass_cv_tie_holds_gate();
+	test_bass_cv_retrigger_gap();
+	test_bass_cv_accent_and_release();
 	std::printf("All tests passed.\n");
 	return 0;
 }
