@@ -14,8 +14,20 @@ void GridsEngine::resetPattern() {
 
 void GridsEngine::setFreeze(bool on, int loopStartStep) {
 	mFreeze = on;
+	mFreezeLen = 4;
 	if (on)
 		mFreezeStart = loopStartStep;
+}
+
+void GridsEngine::setFreezeLength(int steps) {
+	if (steps >= 8)
+		mFreezeLen = 8;
+	else if (steps >= 4)
+		mFreezeLen = 4;
+	else if (steps >= 2)
+		mFreezeLen = 2;
+	else
+		mFreezeLen = 1;
 }
 
 int GridsEngine::audibleStep(int clockStep) const {
@@ -25,7 +37,7 @@ int GridsEngine::audibleStep(int clockStep) const {
 	rel %= kSteps;
 	if (rel < 0)
 		rel += kSteps;
-	return (mFreezeStart + (rel % 4)) % kSteps;
+	return (mFreezeStart + (rel % mFreezeLen)) % kSteps;
 }
 
 uint8_t GridsEngine::u8Mix(uint8_t a, uint8_t b, uint8_t balance) {

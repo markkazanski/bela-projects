@@ -33,6 +33,9 @@ public:
 	int hhOpenStep(int barStartStep, const EngineInputs& in) const;
 
 	void setFreeze(bool on, int loopStartStep);
+	// Loop length while frozen; rounded down to 1, 2, 4 or 8 steps.
+	void setFreezeLength(int steps);
+	int freezeLength() const { return mFreezeLen; }
 	bool frozen() const { return mFreeze; }
 	int freezeStart() const { return mFreezeStart; }
 	int playStep(int clockStep) const;
@@ -46,6 +49,7 @@ public:
 
 private:
 	int mFreezeStart = 0;
+	int mFreezeLen = 4;
 	bool mFreeze = false;
 	uint8_t mPerturbation[kEngineVoices] = {};
 	Rng mRng;
