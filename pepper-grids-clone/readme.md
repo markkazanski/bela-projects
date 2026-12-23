@@ -14,7 +14,7 @@ Open `pepper-grids-clone` in the Bela IDE and run.
 
 ## Pattern view (browser)
 
-While the project is running, open **http://bela.local/gui** (or use the **GUI** button in the Bela IDE). The view is read-only: a **5×5 map** with the current pattern position and a **4×32** grid (BD / SD / HH / BASS) showing step levels, density gating, accents, playhead, freeze loop, and Bar fill state. Set `GRIDS_GUI` to `0` in [PepperPins.h](project/PepperPins.h) to disable the GUI task.
+While the project is running, open **http://bela.local/gui** (or use the **GUI** button in the Bela IDE). The view is read-only: a **5×5 map** with the current pattern position and a **4×32** grid (BD / SD / HH / BASS) showing step levels, density gating, accents, playhead, freeze/stutter loop (with its length), and Bar fill state. Set `GRIDS_GUI` to `0` in [PepperPins.h](project/PepperPins.h) to disable the GUI task.
 
 ## Hardware bring-up
 
@@ -58,6 +58,8 @@ Set `GRIDS_TRILL_DEBUG` to `0` when done.
 
 **Bar fills:** While the Bar is held with one finger, alternating snare and hi-hat hits fire at the zone rate. Snare loudness **crescendos** over about one bar (`kFillRampSteps` in [FillRamp.h](project/FillRamp.h)) with a slight end-weighted curve; light pressure adds a small boost on top. Fill hi-hats stay at `hhAccentBase` (no ramp) so the snare build stays forward. Releasing the Bar resets the ramp. Firm pressure still triggers kick drop (BD muted).
 
+**Bar stutter (button 3):** Holding button 3 freezes a 4-step loop starting at the current step. Touch the Bar while holding and the first finger's position picks the loop length by quarter, left to right: **8, 4, 2, 1** steps (`kStutterLens` in [Stutter.h](project/Stutter.h), with a small hysteresis band at each edge). Slide to change the length live; lift the finger to go back to 4 steps. While button 3 is held the Bar only sets the length — no fills, kick drop, SD/HH mute, density macro or Bar chaos — so every voice, including the bass and its CVs, replays the looped steps. The clock keeps running underneath, so releasing button 3 drops back into the pattern in time.
+
 ### I2C errors
 
 A single failed read (`errno 121`, Remote I/O error) usually means the sensor did not ACK: polling too fast while a scan is in progress, a stale I2C file descriptor, or wiring/noise. Square and Bar run in **separate aux tasks** at **12 ms** and **10 ms** (`kSquarePollUs` / `kBarPollUs` in [TrillInput.cpp](project/TrillInput.cpp)), matching Bela’s Trill examples instead of the old 5 ms shared loop.
@@ -80,6 +82,7 @@ If errors persist:
 - [ ] Knobs 0–2: BD / SD / HH density; knob 3: bass density; knobs 4/5: map X/Y
 - [ ] Knob 7: Feel (CCW half = swing; CW half = looseness + chaos)
 - [ ] Buttons: run/stop, reset, clear Square latch, hold freeze
+- [ ] Stutter: hold button 3 and slide one finger along the Bar — 8 / 4 / 2 / 1-step loops left to right, no fills or kick drop while held, lift the finger for 4 steps, release button 3 to rejoin the running pattern
 - [ ] Bar: all rate zones; light touch keeps BD; hard press kick drop
 - [ ] Bar: one finger — one LED tracks along the row; two fingers — two LEDs show spacing
 - [ ] Bar: two-finger pinch thins, spread fattens; release restores knob densities
@@ -108,7 +111,7 @@ Record any pin or polarity changes in the `PepperPins.h` comment block.
 | 0 | Run / stop (toggle) |
 | 1 | Reset pattern |
 | 2 | Clear Square latch |
-| 3 | Hold: freeze 4-step loop |
+| 3 | Hold: freeze 4-step loop; touch the Bar while holding for an 8/4/2/1-step stutter (see below) |
 
 | Audio out | Signal |
 |-----------|--------|

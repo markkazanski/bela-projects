@@ -17,6 +17,7 @@ std::atomic<uint8_t> sPert[4];
 std::atomic<int> sClockStep{0};
 std::atomic<int> sAudibleStep{0};
 std::atomic<int> sFreezeStart{0};
+std::atomic<int> sFreezeLen{4};
 std::atomic<uint32_t> sFlags{0};
 std::atomic<float> sBpm{120.f};
 std::atomic<uint8_t> sSwing{0};
@@ -49,7 +50,7 @@ static void packBits(const bool* bits, int count, float out[4]) {
 
 void GuiSnapshot::publish(uint8_t mapX, uint8_t mapY, const uint8_t density[4],
 	const uint8_t perturb[4], int clockStep, int audibleStep, int freezeStart,
-	bool running, bool frozen, bool fillActive, bool kickDrop, bool squareSource,
+	int freezeLen, bool running, bool frozen, bool fillActive, bool kickDrop, bool squareSource,
 	float bpm, uint8_t swing255, uint8_t chaos, bool muteBd, bool muteSd,
 	bool muteHh, bool muteBass, uint16_t leds) {
 	sMapX.store(mapX, std::memory_order_release);
@@ -61,6 +62,7 @@ void GuiSnapshot::publish(uint8_t mapX, uint8_t mapY, const uint8_t density[4],
 	sClockStep.store(clockStep, std::memory_order_release);
 	sAudibleStep.store(audibleStep, std::memory_order_release);
 	sFreezeStart.store(freezeStart, std::memory_order_release);
+	sFreezeLen.store(freezeLen, std::memory_order_release);
 	uint32_t f = 0;
 	if (running)
 		f |= 1u << 0;
@@ -167,4 +169,5 @@ void GuiSnapshot::copyTo(float* out, unsigned maxFloats) {
 	out[147] = (float)density[2];
 	out[148] = (float)density[3];
 	out[149] = (float)sLeds.load(std::memory_order_acquire);
+	out[150] = (float)sFreezeLen.load(std::memory_order_acquire);
 }

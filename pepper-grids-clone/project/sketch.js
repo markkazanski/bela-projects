@@ -10,7 +10,7 @@ const DRUM_MAP = [
 
 const PARTS = ["BD", "SD", "HH", "BASS"];
 const N_LEDS = 10;
-const N_FLOATS = 150;
+const N_FLOATS = 151;
 
 function uint32FromFloat(f) {
   const b = new ArrayBuffer(4);
@@ -61,6 +61,7 @@ function parseBuffer(buf) {
     chaos: buf[144],
     density: [buf[145], buf[146], buf[147], buf[148]],
     leds: Math.round(buf[149]) & ((1 << N_LEDS) - 1),
+    freezeLen: Math.round(buf[150]),
     levels,
     fireW,
     accW,
@@ -124,7 +125,7 @@ function drawReadout(x, y, s) {
   textSize(13);
   textAlign(LEFT, TOP);
   const run = s.running ? "RUN" : "STOP";
-  const frz = s.frozen ? " FREEZE" : "";
+  const frz = s.frozen ? ` FREEZE ${s.freezeLen}` : "";
   const fillTag = s.fill ? " FILL" : "";
   text(
     `${run}${frz}${fillTag}  BPM ${s.bpm.toFixed(0)}  swing ${(s.swing / 255).toFixed(2)}  chaos ${(s.chaos / 255).toFixed(2)}  dens ${s.density.map((d) => (d / 255).toFixed(2)).join(" ")}`,
@@ -236,7 +237,7 @@ function drawPattern(x, y, w, h, s) {
       let inFreezeLoop = false;
       if (s.frozen) {
         const rel = (st - s.freezeStart + 32) % 32;
-        if (rel < 4) inFreezeLoop = true;
+        if (rel < s.freezeLen) inFreezeLoop = true;
       }
       if (st % 8 === 0) {
         stroke(70);

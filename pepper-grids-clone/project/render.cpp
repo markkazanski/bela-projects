@@ -13,6 +13,7 @@
 #include "Knobs.h"
 #include "PatternXY.h"
 #include "PepperPins.h"
+#include "Stutter.h"
 #if GRIDS_GUI
 #include "GuiSnapshot.h"
 #include "GuiView.h"
@@ -44,6 +45,12 @@ static BassVoice gBassVoice;
 #else
 static int gSyncPulseLeft = 0;
 #endif
+
+// While button 3 is held the Bar picks the stutter length instead, so fills,
+// kick drop, mutes, density macro and Bar chaos all see an idle Bar.
+static BarSample performanceBar() {
+	return gKnobs.buttonHeld(3) ? BarSample{} : gTrill.bar();
+}
 
 static void setLed(int i, bool on) {
 	if (i >= 0 && i < 10 && gLeds[i] != on) {
@@ -182,7 +189,7 @@ void render(BelaContext* context, void*) {
 				PadSample pad;
 				gTrill.publishToPattern(pad);
 				gPattern.update(pad, gKnobs.knob(4), gKnobs.knob(5), context);
-				gFill.setBar(gTrill.bar());
+				gFill.setBar(performanceBar());
 				gBarTouches = gTrill.barTouches();
 				trillPolled = true;
 			}
@@ -212,6 +219,11 @@ void render(BelaContext* context, void*) {
 			else if (!freezeBtn && freezeBtnLast)
 				gEngine.setFreeze(false, 0);
 			freezeBtnLast = freezeBtn;
+			if (freezeBtn) {
+				gEngine.setFreezeLength(gBarTouches.count > 0
+					? stutterLenFromBarPos(gBarTouches.pos[0], gEngine.freezeLength())
+					: 4);
+			}
 
 			gClock.setTempoBpm(gKnobs.tempoBpm());
 			gClock.setSwing(gKnobs.swing01());
@@ -228,12 +240,11 @@ void render(BelaContext* context, void*) {
 				EngineInputs in;
 				in.mapX = gPattern.mapX();
 				in.mapY = gPattern.mapY();
-				const BarSample barChaos = gTrill.bar();
+				const BarSample bar = performanceBar();
 				float chaos01 = gKnobs.feelLoose01();
-				if (barChaos.touching)
-					chaos01 = std::min(1.f, chaos01 + barChaos.size * 0.35f);
+				if (bar.touching)
+					chaos01 = std::min(1.f, chaos01 + bar.size * 0.35f);
 				in.chaos = (uint8_t)(chaos01 * 255.f + 0.5f);
-				const BarSample bar = gTrill.bar();
 				auto macroDensity = [&](int knob) {
 					const uint8_t d = gKnobs.partDensity(knob);
 					return bar.densityMode ? applyDensityMacro(d, bar.densityMacro) : d;
@@ -327,7 +338,8 @@ void render(BelaContext* context, void*) {
 		setLed(5, s >= 8 && s < 16);
 		setLed(6, s >= 16 && s < 24);
 		setLed(7, s >= 24);
-		setLed(8, gTrill.fillActive());
+		const bool fillActive = performanceBar().touching;
+		setLed(8, fillActive);
 		setLed(9, gClock.running());
 
 		if (gBarTouches.count == 0) {
@@ -343,7 +355,7 @@ void render(BelaContext* context, void*) {
 						/ (context->audioSampleRate * 0.001f))
 					: 0u;
 				setLed(8, (ms / 250u) % 2u == 0u);
-			} else if (gPattern.squareActive() && !gTrill.fillActive())
+			} else if (gPattern.squareActive() && !fillActive)
 				setLed(8, true);
 		}
 
@@ -357,7 +369,7 @@ void render(BelaContext* context, void*) {
 
 		if (n == 0) {
 #if GRIDS_GUI
-			const BarSample bar = gTrill.bar();
+			const BarSample bar = performanceBar();
 			float chaos01 = gKnobs.feelLoose01();
 			if (bar.touching)
 				chaos01 = std::min(1.f, chaos01 + bar.size * 0.35f);
@@ -378,7 +390,7 @@ void render(BelaContext* context, void*) {
 					ledBits |= (uint16_t)(1u << i);
 			}
 			GuiSnapshot::publish(gPattern.mapX(), gPattern.mapY(), density, pert, clk,
-				gEngine.playStep(clk), gEngine.freezeStart(), gClock.running(),
+				gEngine.playStep(clk), gEngine.freezeStart(), gEngine.freezeLength(), gClock.running(),
 				gEngine.frozen(), bar.touching, bar.kickDrop, gPattern.squareActive(),
 				gKnobs.tempoBpm(), (uint8_t)(gKnobs.swing01() * 255.f + 0.5f),
 				(uint8_t)(chaos01 * 255.f + 0.5f), bar.touching && bar.kickDrop,
