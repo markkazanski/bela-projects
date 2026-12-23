@@ -91,7 +91,8 @@ If errors persist:
 - [ ] Hi-hat: **CV 4** level on every hit (`hhAccentBase` / `hhAccentPeak`)
 - [ ] Bass synth: **audio out L** → mixer/line in; follows the kick lane, knob 3 thins/fattens it, keeps playing during Bar kick drop, stops on run/stop and reset
 - [ ] Bass CV: **CV 5** gate, **CV 6** pitch (1V/Oct, see calibration below), **CV 7** accent → external mono voice; matches the audio out L line
-- [ ] Audio out R silent
+- [ ] Audio out R: quarter-note sync (~5 ms pulse every 4 steps, not swung; same with bass on L)
+- [ ] Jungle nodes (map knobs 4/5 or Square): snap to **Amen** `(192,192)`, **Chopped** `(192,128)`, **Think** `(128,192)` within ~±2; with Feel CCW half (≤50%), chaos off there even if the Bar is touched — exact breaks including SD ghosts at `128` when SD density is high enough
 - [ ] No underruns; CPU stable
 
 Record any pin or polarity changes in the `PepperPins.h` comment block.
@@ -104,7 +105,7 @@ Record any pin or polarity changes in the `PepperPins.h` comment block.
 | 3 | Bass density (CCW = silent) |
 | 4 / 5 | Map X / Y |
 | 6 | Tempo 40–240 BPM |
-| 7 | Feel: 0–50% swing; 50–100% looseness + chaos (Trill Bar still adds chaos on touch) |
+| 7 | Feel: 0–50% swing; 50–100% looseness + chaos (Trill Bar adds chaos on touch, except on snapped Jungle nodes with Feel CCW half) |
 
 | Button | Function |
 |--------|----------|
@@ -115,8 +116,12 @@ Record any pin or polarity changes in the `PepperPins.h` comment block.
 
 | Audio out | Signal |
 |-----------|--------|
-| L | Bass line synth (see below). With `GRIDS_BASS` set to `0` in [PepperPins.h](project/PepperPins.h): quarter-note sync instead (1 pulse/beat, step % 4; ~5 ms at `trigHigh`; not swung) |
-| R | Unused (held at 0) |
+| L | Bass line synth when `GRIDS_BASS=1` (see below); silent when `GRIDS_BASS=0` |
+| R | Quarter-note sync always (1 pulse/beat on step % 4; ~5 ms at `trigHigh`; not swung), including while bass plays on L |
+
+### Jungle nodes (Scope 1)
+
+Three corners of the 5×5 map use fixed break transcriptions (nodes at grid `(3,3)`, `(3,2)`, `(2,3)`). Map coordinates **192,192** (Amen), **192,128** (Chopped), and **128,192** (Think) snap when both axes are within about ±2 of those values. With **Feel** in the CCW half (swing only, knob 7 ≤ centre), **chaos is forced off** on those snapped points even if the Trill Bar is touched, so patterns match the tables. Past 50% Feel or away from those snaps, chaos behaves as before. Ghost snares at level `128` only fire when SD density is high enough to pass them through the Grids threshold.
 
 | CV out | Signal |
 |--------|--------|
@@ -162,7 +167,7 @@ cmake -S test -B build && cmake --build build && ctest --test-dir build
 
 Covers the Grids engine, the bass line pattern logic, the bass gate/pitch/accent CV timing, and a bass voice sanity check.
 
-Regenerate patterns: `python3 tools/gen_patterns.py`
+Regenerate patterns: `python3 tools/gen_patterns.py` (upstream Grids, then Jungle overrides on nodes 1, 21, and 5)
 
 ## Licence
 

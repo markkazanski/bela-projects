@@ -15,9 +15,8 @@
 //   CV 4 HH accent level (hhAccentBase / hhAccentPeak on every hit)
 //   CV 5 bass gate | CV 6 bass pitch 1V/Oct (bassPitchPerOct / bassPitchOffset)
 //   CV 7 bass accent
-//   Audio out L: bass synth (GRIDS_BASS=1, tune gCalib.bass / BassConfig.h), or
-//     quarter-note sync (GRIDS_BASS=0: step % 4, ~trigPulseFrames, trigHigh).
-//   Audio out R: held at 0.
+//   Audio out L: bass synth when GRIDS_BASS=1, else silent.
+//   Audio out R: quarter-note sync always (step % 4, ~trigPulseFrames, trigHigh).
 
 #include "BassConfig.h"
 
@@ -51,6 +50,7 @@ constexpr unsigned kOutBassGate = 5;
 constexpr unsigned kOutBassPitch = 6;
 constexpr unsigned kOutBassAccent = 7;
 constexpr unsigned kAudioBass = 0;
+constexpr unsigned kAudioSync = 1;
 
 constexpr int kStepsPerPattern = 32;
 

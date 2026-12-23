@@ -5,7 +5,59 @@
 namespace {
 constexpr float kTakeover = 0.06f;
 constexpr float kSlewMs = 120.f;
+
+struct JunglePoint {
+	uint8_t x;
+	uint8_t y;
+};
+
+constexpr JunglePoint kJunglePoints[] = {
+	{192, 192},
+	{192, 128},
+	{128, 192},
+};
+
+void snapJungleCoords(uint8_t& x, uint8_t& y) {
+	for (auto p : kJunglePoints) {
+		if (std::abs((int)x - (int)p.x) <= 2 && std::abs((int)y - (int)p.y) <= 2) {
+			x = p.x;
+			y = p.y;
+			return;
+		}
+	}
+}
 } // namespace
+
+void PatternXY::mapCoords(uint8_t& x, uint8_t& y) const {
+	x = (uint8_t)(mOutX * 255.f + 0.5f);
+	y = (uint8_t)(mOutY * 255.f + 0.5f);
+	snapJungleCoords(x, y);
+}
+
+uint8_t PatternXY::mapX() const {
+	uint8_t x = 0;
+	uint8_t y = 0;
+	mapCoords(x, y);
+	return x;
+}
+
+uint8_t PatternXY::mapY() const {
+	uint8_t x = 0;
+	uint8_t y = 0;
+	mapCoords(x, y);
+	return y;
+}
+
+bool PatternXY::jungleSnapLock() const {
+	uint8_t x = 0;
+	uint8_t y = 0;
+	mapCoords(x, y);
+	for (auto p : kJunglePoints) {
+		if (x == p.x && y == p.y)
+			return true;
+	}
+	return false;
+}
 
 void PatternXY::clearLatch() { mSquareSource = false; }
 
