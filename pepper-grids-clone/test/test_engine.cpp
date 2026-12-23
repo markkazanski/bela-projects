@@ -6,6 +6,7 @@
 #include "FillRamp.h"
 #include "GridsEngine.h"
 #include "Patterns.h"
+#include "Stutter.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -251,6 +252,65 @@ static void test_square_pos_to_quad_led() {
 	assert(squarePosToQuadLed(1.f, 1.f) == 7);
 	assert(squarePosToQuadLed(0.25f, 0.25f) == 4);
 	assert(squarePosToQuadLed(0.75f, 0.75f) == 7);
+}
+
+static void test_freeze_lengths() {
+	GridsEngine e;
+	assert(e.freezeLength() == 4);
+	assert(e.playStep(13) == 13);
+	const int lens[] = {1, 2, 4, 8};
+	const int starts[] = {0, 5, 30, 31};
+	for (int start : starts) {
+		for (int len : lens) {
+			e.setFreeze(true, start);
+			e.setFreezeLength(len);
+			assert(e.freezeLength() == len);
+			for (int k = 0; k < 64; ++k) {
+				const int clk = (start + k) % Patterns::kSteps;
+				assert(e.playStep(clk) == (start + k % len) % Patterns::kSteps);
+			}
+		}
+	}
+	e.setFreeze(true, 3);
+	assert(e.freezeLength() == 4);
+	e.setFreezeLength(8);
+	e.setFreeze(false, 0);
+	assert(e.freezeLength() == 4);
+	assert(e.playStep(9) == 9);
+}
+
+static void test_freeze_length_clamp() {
+	GridsEngine e;
+	e.setFreezeLength(0);
+	assert(e.freezeLength() == 1);
+	e.setFreezeLength(-3);
+	assert(e.freezeLength() == 1);
+	e.setFreezeLength(3);
+	assert(e.freezeLength() == 2);
+	e.setFreezeLength(7);
+	assert(e.freezeLength() == 4);
+	e.setFreezeLength(100);
+	assert(e.freezeLength() == 8);
+}
+
+static void test_stutter_zones() {
+	assert(stutterLenFromBarPos(0.f, 4) == 8);
+	assert(stutterLenFromBarPos(0.1f, 4) == 8);
+	assert(stutterLenFromBarPos(0.3f, 8) == 4);
+	assert(stutterLenFromBarPos(0.6f, 4) == 2);
+	assert(stutterLenFromBarPos(0.9f, 4) == 1);
+	assert(stutterLenFromBarPos(1.f, 4) == 1);
+	assert(stutterLenFromBarPos(-1.f, 4) == 8);
+	assert(stutterLenFromBarPos(2.f, 4) == 1);
+	// Hysteresis: hold the current zone just past its edge.
+	assert(stutterLenFromBarPos(0.26f, 8) == 8);
+	assert(stutterLenFromBarPos(0.29f, 8) == 4);
+	assert(stutterLenFromBarPos(0.24f, 4) == 4);
+	assert(stutterLenFromBarPos(0.21f, 4) == 8);
+	assert(stutterLenFromBarPos(0.52f, 4) == 4);
+	assert(stutterLenFromBarPos(0.74f, 1) == 1);
+	// Unknown previous length falls back to plain zones.
+	assert(stutterLenFromBarPos(0.26f, 3) == 4);
 }
 
 static void test_fill_ramp() {
@@ -616,6 +676,9 @@ int main() {
 	test_bar_pos_to_led();
 	test_square_pos_to_quad_led();
 	test_fill_ramp();
+	test_freeze_lengths();
+	test_freeze_length_clamp();
+	test_stutter_zones();
 	test_hh_gap_matches_ticks();
 	test_hh_open_step();
 	test_level_at_matches_tick();
