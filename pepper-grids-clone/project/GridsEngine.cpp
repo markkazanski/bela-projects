@@ -101,10 +101,12 @@ bool GridsEngine::wouldTrigger(int part, int clockStep, const EngineInputs& in) 
 		level = readDrumMap((uint8_t)playStep, (uint8_t)part, in.mapX, in.mapY);
 	if (level == 0)
 		return false;
-	if (level < 255 - mPerturbation[part])
-		level = (uint8_t)(level + mPerturbation[part]);
-	else
-		level = 255;
+	if (in.chaos != 0) {
+		if (level < 255 - mPerturbation[part])
+			level = (uint8_t)(level + mPerturbation[part]);
+		else
+			level = 255;
+	}
 	const uint8_t threshold = (uint8_t)~in.density[part];
 	return level > threshold;
 }
@@ -174,10 +176,12 @@ StepResult GridsEngine::tick(int clockStep, const EngineInputs& in) {
 			level = readDrumMap((uint8_t)playStep, (uint8_t)p, in.mapX, in.mapY);
 		if (level == 0)
 			continue;
-		if (level < 255 - mPerturbation[p])
-			level = (uint8_t)(level + mPerturbation[p]);
-		else
-			level = 255;
+		if (in.chaos != 0) {
+			if (level < 255 - mPerturbation[p])
+				level = (uint8_t)(level + mPerturbation[p]);
+			else
+				level = 255;
+		}
 
 		const uint8_t threshold = (uint8_t)~in.density[p];
 		out.level[p] = level;

@@ -40,10 +40,9 @@ static bool gLeds[10] = {};
 static bool gLedDirty = false;
 static BarTouches gBarTouches;
 static BassCvOut gBassCv;
+static int gSyncPulseLeft = 0;
 #if GRIDS_BASS
 static BassVoice gBassVoice;
-#else
-static int gSyncPulseLeft = 0;
 #endif
 
 // While button 3 is held the Bar picks the stutter length instead, so fills,
@@ -233,10 +232,8 @@ void render(BelaContext* context, void*) {
 
 			if (gClock.consumeStepTick()) {
 				const int step = gClock.step();
-#if !GRIDS_BASS
 				if (step % 4 == 0)
 					gSyncPulseLeft = PepperPins::gCalib.trigPulseFrames;
-#endif
 				EngineInputs in;
 				in.mapX = gPattern.mapX();
 				in.mapY = gPattern.mapY();
@@ -244,6 +241,8 @@ void render(BelaContext* context, void*) {
 				float chaos01 = gKnobs.feelLoose01();
 				if (bar.touching)
 					chaos01 = std::min(1.f, chaos01 + bar.size * 0.35f);
+				if (gPattern.jungleSnapLock() && gKnobs.feelLoose01() <= 0.f) // Feel CCW half
+					chaos01 = 0.f;
 				in.chaos = (uint8_t)(chaos01 * 255.f + 0.5f);
 				auto macroDensity = [&](int knob) {
 					const uint8_t d = gKnobs.partDensity(knob);
@@ -286,9 +285,11 @@ void render(BelaContext* context, void*) {
 					gTriggers.scheduleHit((unsigned)p, delay, acc, accOn);
 					gLedFlash[p] = 900;
 				}
+				const uint8_t bdPert = in.chaos == 0 ? 0u
+					: gEngine.perturbation(PepperPins::kBd);
 				const BassStep bass = BassLine::tick(gEngine.playStep(step),
 					gEngine.playStep((step + 1) % PepperPins::kStepsPerPattern), in,
-					gEngine.perturbation(PepperPins::kBd), bassDensity);
+					bdPert, bassDensity);
 				if (bass.trig) {
 					const int delay = bdDelay >= 0 ? bdDelay : looseDelay();
 					gBassCv.schedule(delay, bass.semis, bass.accent, bass.glide);
@@ -309,20 +310,25 @@ void render(BelaContext* context, void*) {
 			analogWriteOnce(context, aFrame, PepperPins::kOutBassGate, gBassCv.gateOut());
 			analogWriteOnce(context, aFrame, PepperPins::kOutBassPitch, gBassCv.pitchOut());
 			analogWriteOnce(context, aFrame, PepperPins::kOutBassAccent, gBassCv.accentOut());
-#if !GRIDS_BASS
 			if (gSyncPulseLeft > 0)
 				gSyncPulseLeft--;
-#endif
 		}
 
 		if (n < context->audioFrames) {
 #if GRIDS_BASS
 			const float bassOut = gBassVoice.process();
 #else
-			const float bassOut = gSyncPulseLeft > 0 ? PepperPins::gCalib.trigHigh : 0.f;
+			const float bassOut = 0.f;
 #endif
-			for (unsigned ch = 0; ch < context->audioOutChannels; ++ch)
-				audioWrite(context, n, ch, ch == PepperPins::kAudioBass ? bassOut : 0.f);
+			const float syncOut = gSyncPulseLeft > 0 ? PepperPins::gCalib.trigHigh : 0.f;
+			for (unsigned ch = 0; ch < context->audioOutChannels; ++ch) {
+				float out = 0.f;
+				if (ch == PepperPins::kAudioBass)
+					out = bassOut;
+				else if (ch == PepperPins::kAudioSync)
+					out = syncOut;
+				audioWrite(context, n, ch, out);
+			}
 		}
 
 		for (int p = 0; p < PepperPins::kNumParts; ++p) {
@@ -373,6 +379,9 @@ void render(BelaContext* context, void*) {
 			float chaos01 = gKnobs.feelLoose01();
 			if (bar.touching)
 				chaos01 = std::min(1.f, chaos01 + bar.size * 0.35f);
+			if (gPattern.jungleSnapLock() && gKnobs.feelLoose01() <= 0.f)
+				chaos01 = 0.f;
+			const uint8_t guiChaos = (uint8_t)(chaos01 * 255.f + 0.5f);
 			uint8_t density[kEngineVoices];
 			for (int p = 0; p < kEngineVoices; ++p) {
 				const uint8_t d = gKnobs.partDensity(p);
@@ -382,7 +391,7 @@ void render(BelaContext* context, void*) {
 			}
 			uint8_t pert[kEngineVoices];
 			for (int p = 0; p < kEngineVoices; ++p)
-				pert[p] = gEngine.perturbation(p);
+				pert[p] = guiChaos == 0 ? 0u : gEngine.perturbation(p);
 			const int clk = gClock.step();
 			uint16_t ledBits = 0;
 			for (int i = 0; i < 10; ++i) {
@@ -393,7 +402,7 @@ void render(BelaContext* context, void*) {
 				gEngine.playStep(clk), gEngine.freezeStart(), gEngine.freezeLength(), gClock.running(),
 				gEngine.frozen(), bar.touching, bar.kickDrop, gPattern.squareActive(),
 				gKnobs.tempoBpm(), (uint8_t)(gKnobs.swing01() * 255.f + 0.5f),
-				(uint8_t)(chaos01 * 255.f + 0.5f), bar.touching && bar.kickDrop,
+				guiChaos, bar.touching && bar.kickDrop,
 				bar.touching, bar.touching, !gClock.running(), ledBits);
 #endif
 			applyLeds(context, n);

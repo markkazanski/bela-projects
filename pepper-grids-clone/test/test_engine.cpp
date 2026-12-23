@@ -98,6 +98,51 @@ static void test_node_reproduction() {
 	}
 }
 
+static void test_jungle_scope1_exact() {
+	struct Pt {
+		uint8_t x;
+		uint8_t y;
+		uint8_t node;
+	} const pts[] = {
+		{192, 192, (uint8_t)Patterns::kDrumMap[3][3]},
+		{192, 128, (uint8_t)Patterns::kDrumMap[3][2]},
+		{128, 192, (uint8_t)Patterns::kDrumMap[2][3]},
+	};
+	GridsEngine e;
+	e.seed(1);
+	EngineInputs in = fullDensity();
+	in.chaos = 0;
+	for (const Pt& pt : pts) {
+		in.mapX = pt.x;
+		in.mapY = pt.y;
+		const uint8_t* node = Patterns::nodeData(pt.node);
+		for (int p = 0; p < 3; ++p) {
+			for (int s = 0; s < 32; ++s) {
+				const uint8_t expect = node[p * 32 + s];
+				StepResult r = e.tick(s, in);
+				if (expect == 0)
+					assert(r.level[p] == 0);
+				else
+					assert(r.level[p] == expect);
+			}
+		}
+	}
+}
+
+static void test_chaos_zero_skips_perturbation() {
+	GridsEngine e;
+	e.seed(42);
+	EngineInputs in = fullDensity();
+	in.mapX = 192;
+	in.mapY = 192;
+	in.chaos = 255;
+	e.tick(0, in);
+	in.chaos = 0;
+	const uint8_t expect = Patterns::nodeData(Patterns::kDrumMap[3][3])[32 + 7];
+	StepResult r = e.tick(7, in);
+	assert(r.level[1] == expect);
+}
+
 static void test_blend_in_range() {
 	GridsEngine e;
 	e.seed(1);
@@ -667,6 +712,8 @@ int main() {
 	test_corner_node_bd();
 	test_deterministic();
 	test_node_reproduction();
+	test_jungle_scope1_exact();
+	test_chaos_zero_skips_perturbation();
 	test_blend_in_range();
 	test_density_monotonic();
 	test_y_affects_bd();

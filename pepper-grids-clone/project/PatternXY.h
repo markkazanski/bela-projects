@@ -18,8 +18,10 @@ public:
 	float y() const { return mOutY; }
 	bool squareActive() const { return mSquareSource; }
 
-	uint8_t mapX() const { return (uint8_t)(mOutX * 255.f + 0.5f); }
-	uint8_t mapY() const { return (uint8_t)(mOutY * 255.f + 0.5f); }
+	uint8_t mapX() const;
+	uint8_t mapY() const;
+	void mapCoords(uint8_t& x, uint8_t& y) const;
+	bool jungleSnapLock() const;
 
 private:
 	bool mSquareSource = false;
